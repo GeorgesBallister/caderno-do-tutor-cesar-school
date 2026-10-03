@@ -1,0 +1,111 @@
+# Dependências do Node.js
+node_modules/
+package-lock.json
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# Sessões do Navegador e Puppeteer (CRÍTICO: Contém logins, senhas e cookies do Google)
+puppeteer_profile/
+tests/puppeteer_profile/
+.cache/
+.local-chromium/
+
+# Segredos, Chaves e Variáveis de Ambiente
+.env
+.env.local
+.env.*.local
+*.pem
+*.key
+credentials.json
+token.json
+client_secret*.json
+
+# Logs e Arquivos de Depuração
+logs/
+*.log
+
+# Sessão Local e Saves Temporários
+data/login_status.json
+savegame_cesar.json
+
+# Dados de Estudantes, Turmas Reais e Extrações Dinâmicas (LGPD & Privacidade Absoluta)
+data/alunos_db.csv
+data/matriz_desempenho.json
+data/desafios_forms_real.csv
+data/resultado_extracao_real.json
+data/turmas_config.json
+data/aulas_habilitadas.json
+data/entregas_manuais.json
+data/*_dump.json
+data/*_analysis.json
+alunos_db.csv
+desafios_forms_real.csv
+matriz_desempenho.json
+resultado_extracao_real.json
+entregas_manuais.json
+
+# PDFs e Relatórios Exportados com Dados Pessoais
+*.pdf
+output/*.pdf
+output/relatorios/
+output/mensagens_whatsapp/
+output/*.csv
+
+# Downloads Temporários de Arquivos
+downloads/slides/
+downloads/
+
+# Slides, Planilhas Originais e Scraping do CESAR (100% Privado / Não Subir ao GitHub)
+slides_cesar_privado/
+slides_privados/
+conteudo_privado_slides/
+data/slides_*.csv
+data/raw_sheet_*.csv
+data/matriz_instrucional.xlsx
+*.xlsx
+
+# Sistema Operacional e IDEs
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# Antigravity e Arquivos Internos
+.gemini/
+.system_generated/
+
+# Submódulos externos e ferramentas locais
+hyperframes/
+graphify-out/
+.graphifyignore
+
+# Prompts, Diretrizes de Agentes de IA & Processo Criativo (Propriedade Intelectual Privada)
+AGENTS.md
+agent.md
+agente.md
+CODEX.md
+CLAUDE.md
+GEMINI.md
+cloud.md
+.agents/
+*.prompt
+prompts/
+
+# Bloqueio permanente: dados gerados, pessoais e de sessão (sanitização para o commit inicial)
+output/*.md
+output/*.html
+output/*.pdf
+output/*.txt
+data/*.json
+!data/turmas_config.example.json
+!data/aulas_habilitadas.example.json
+data/*.csv
+tests/puppeteer_profile/
+slides_cesar_privado/
+
+# Vídeo de lançamento local (não rastreado no GitHub)
+promo-video/

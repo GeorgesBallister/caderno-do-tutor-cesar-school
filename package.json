@@ -1,0 +1,42 @@
+{
+  "name": "caderno-do-tutor-cesar-school",
+  "version": "1.0.0",
+  "description": "Caderno do Tutor — CESAR School: Automação do Google Classroom, Matrizes de Desempenho, Relatórios WhatsApp e Apostilas Didáticas de JavaScript & RPG com Node.js",
+  "main": "index.js",
+  "scripts": {
+    "start": "node index.js",
+    "dashboard": "node -e \"require('./src/modules/dashboard').abrirDashboard(3000)\"",
+    "test": "node tests/run_tests.js",
+    "apostila": "node src/modules/apostila/generator.js && node src/modules/apostila/generator_jogos.js && node src/modules/apostila/generator_jogos_web.js",
+    "pdf": "node scripts/gerar_pdf_apostilas.js",
+    "extract:full": "node scripts/run_full_extraction.js",
+    "screenshots": "node scripts/capturar_screenshots.js",
+    "reset": "node scripts/sanitizar_projeto.js",
+    "reset:completo": "node scripts/sanitizar_projeto.js --completo",
+    "limpar:output": "node scripts/limpar_output.js",
+    "graphify": "\"C:\\Users\\georg\\.lay-skills\\tools\\graphify\\Scripts\\graphify.exe\" extract . --code-only",
+    "graphify:tree": "\"C:\\Users\\georg\\.lay-skills\\tools\\graphify\\Scripts\\graphify.exe\" tree ."
+  },
+  "keywords": [
+    "cesar",
+    "classroom",
+    "automation",
+    "education",
+    "javascript",
+    "rpg",
+    "nodejs"
+  ],
+  "author": "Georges Ballister <georgesballister.profissional@gmail.com>",
+  "license": "MIT",
+  "type": "commonjs",
+  "dependencies": {
+    "csv-parser": "^3.2.1",
+    "csv-writer": "^1.6.0",
+    "express": "^5.2.1",
+    "inquirer": "^8.2.7",
+    "pdf-parse": "^1.1.1",
+    "pptx-parser": "^1.1.7-beta.9",
+    "puppeteer": "^25.12.0",
+    "xlsx": "^0.18.5"
+  }
+}

@@ -109,3 +109,6 @@ slides_cesar_privado/
 
 # Vídeo de lançamento local (não rastreado no GitHub)
 promo-video/
+
+# Testes locais com verificações de ambiente privado (não subir ao GitHub)
+tests/*.local.js

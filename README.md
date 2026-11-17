@@ -161,8 +161,9 @@ Idealizado, desenvolvido e mantido por **Georges Ballister**.
 
 ---
 
-## 📄 Licença & Propriedade Intelectual
+## 📄 Licença, Responsabilidade Local & Propriedade Intelectual
 
 - **Código-fonte da ferramenta (Caderno do Tutor):** distribuído sob a licença **[MIT](LICENSE)** (`Copyright (c) 2026 Georges Ballister`).
+- **Execução 100% Local & Isenção de Responsabilidade sobre Dados:** esta ferramenta **não é uma plataforma online** e não envia, armazena ou coleta nenhum dado em servidores externos. Todo o processamento ocorre exclusivamente na máquina local do usuário. Nos termos da licença **MIT** (*"AS IS"*, sem garantias), a responsabilidade pelo uso, guarda, privacidade e tratamento dos dados extraídos ou gerados localmente é **integral e exclusivamente do usuário** que executa o sistema.
 - **Conteúdo instrucional e pedagógico:** todas as ementas, slides originais, trilhas formativas e desafios curriculares do projeto **Florescendo Talentos** pertencem exclusivamente à **CESAR School (Grupo CESAR)**.
 - **Propriedade Intelectual & Arquitetura de IA:** os prompts, fluxos internos e engenharia de automação privados do autor não fazem parte deste repositório público.

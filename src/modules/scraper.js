@@ -96,6 +96,75 @@ function parearAlunosComEmails(nomes, emails) {
 }
 
 /**
+ * Normaliza qualquer link de Google Forms encontrado no Classroom.
+ * Converte links diretos (/forms/d/<ID>/viewform ou /edit) para /edit#responses;
+ * preserva links curtos (forms.gle) e publicados (/d/e/) para resolução dinâmica no navegador.
+ */
+function normalizarLinkFormulario(rawHref) {
+    const clean = String(rawHref || '').split('?')[0].trim();
+    if (!clean) return '';
+    if (clean.includes('/forms/d/') && !clean.includes('/forms/d/e/')) {
+        return clean.replace(/\/viewform$/, '/edit').replace(/\/edit$/, '') + '/edit#responses';
+    }
+    return clean;
+}
+
+/**
+ * Converte um link de detalhe/trabalho de atividade do Classroom para a URL da aba
+ * "Trabalhos dos alunos" (Submissions) ordenada por status.
+ */
+function normalizarUrlSubmissionsClassroom(rawHref) {
+    const str = String(rawHref || '').trim();
+    if (!str) return null;
+    const match = str.match(/classroom\.google\.com(?:\/u\/(\d+))?\/c\/([A-Za-z0-9_-]+)\/a\/([A-Za-z0-9_-]+)/);
+    if (!match) return null;
+    const userPrefix = match[1] ? `/u/${match[1]}` : '';
+    return `https://classroom.google.com${userPrefix}/c/${match[2]}/a/${match[3]}/submissions/by-status/and-sort-last-name/all`;
+}
+
+function detectarErroFormulario(texto) {
+    return /algo deu errado|something went wrong|unable to load|você precisa de permissão|you need permission|solicitar acesso|request access|file not found|arquivo não encontrado|não existe mais|no longer accepting|não está mais aceitando|erro temporário/i.test(String(texto || ''));
+}
+
+/**
+ * Extrai nomes de estudantes marcados como entregues na página de Trabalhos dos Alunos
+ * do Google Classroom (fallback quando o formulário Google falha ou está inacessível).
+ */
+function extrairEntregasPorSecoesClassroom(texto, nomesConhecidos = []) {
+    const linhas = String(texto || '').split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+    const conhecidos = new Map(
+        (nomesConhecidos || []).map(n => [normalizarTexto(n), n]).filter(([k]) => Boolean(k))
+    );
+    const entregues = new Set();
+    let secaoAtual = null;
+
+    const ehCabecalhoEntregue = l => /^(entregues?|entregue com atraso|turned in|done late|com nota|graded|devolvid[oa]s?|returned)(\s*\(\d+\))?$/i.test(l);
+    const ehCabecalhoPendente = l => /^(atribu[ií]d[oa]s?|assigned|pendentes?|missing|n[aã]o entregues?|faltando)(\s*\(\d+\))?$/i.test(l);
+
+    for (let i = 0; i < linhas.length; i++) {
+        const linha = linhas[i];
+        if (ehCabecalhoEntregue(linha)) {
+            secaoAtual = 'entregue';
+            continue;
+        }
+        if (ehCabecalhoPendente(linha)) {
+            secaoAtual = 'pendente';
+            continue;
+        }
+        const norm = normalizarTexto(linha);
+        if (conhecidos.has(norm)) {
+            const proxLinha = linhas[i + 1] || '';
+            const proxBadgeEntregue = /^(entregues?|entregue com atraso|turned in|done late|com nota|graded|devolvid[oa]s?|returned)$/i.test(proxLinha);
+            const proxBadgePendente = /^(atribu[ií]d[oa]s?|assigned|pendentes?|missing|n[aã]o entregues?|faltando)$/i.test(proxLinha);
+            if (proxBadgeEntregue || (secaoAtual === 'entregue' && !proxBadgePendente)) {
+                entregues.add(conhecidos.get(norm));
+            }
+        }
+    }
+    return [...entregues];
+}
+
+/**
  * Normaliza qualquer link do Google Classroom (/c/ID, /u/0/c/ID, /w/ID/t/all, /r/ID/...)
  * devolvendo os endpoints diretos da aba Atividades (Classwork) e Pessoas (People).
  */
@@ -247,7 +316,7 @@ async function extractTurmaReal(turmaNome, turmaUrl, sharedBrowser = null, onPro
         const title = itemsTitles[i];
         const catInfo = categorizeTitle(title);
 
-        const formHref = await page.evaluate(async (t) => {
+        const itemLinks = await page.evaluate(async (t) => {
             const spans = Array.from(document.querySelectorAll('span, h2'));
             const span = spans.find(s => s.innerText && s.innerText.trim() === t && s.children.length <= 1);
             if (!span) return null;
@@ -268,55 +337,69 @@ async function extractTurmaReal(turmaNome, turmaUrl, sharedBrowser = null, onPro
 
             await new Promise(r => setTimeout(r, 600));
 
+            const coletar = (li) => {
+                if (!li) return { formLinks: [], classroomLinks: [] };
+                const anchors = Array.from(li.querySelectorAll('a[href]')).map(a => a.href);
+                const formLinks = anchors.filter(h =>
+                    h.includes('forms.google.com') ||
+                    h.includes('docs.google.com/forms') ||
+                    h.includes('forms.gle/')
+                );
+                const classroomLinks = anchors.filter(h => /classroom\.google\.com.*\/c\/[^/]+\/a\//.test(h));
+                return { formLinks, classroomLinks };
+            };
+
             let li = span.closest('li');
-            let links = li ? Array.from(li.querySelectorAll('a[href*="forms.google.com"], a[href*="docs.google.com/forms"]')).map(a => a.href) : [];
+            let achado = coletar(li);
 
             // Se ainda não abriu, tenta clicar no botão pai do item
-            if (links.length === 0 && li) {
+            if (achado.formLinks.length === 0 && li) {
                 const btn = li.querySelector('[role="button"], button');
                 if (btn) {
                     btn.click();
                     await new Promise(r => setTimeout(r, 700));
-                    links = Array.from(li.querySelectorAll('a[href*="forms.google.com"], a[href*="docs.google.com/forms"]')).map(a => a.href);
+                    achado = coletar(li);
                 }
             }
 
-            if (links.length === 0) return null;
+            const linkEditOuDireto = achado.formLinks.find(l => l.includes('/edit') || (l.includes('/forms/d/') && !l.includes('/forms/d/e/')));
+            const formHref = linkEditOuDireto || achado.formLinks[0] || null;
+            const classroomHref = achado.classroomLinks.find(l => l.includes('/submissions/')) || achado.classroomLinks[0] || null;
 
-            // Priorização inteligente de links (evita pegar link /d/e/ viewform quando há formulário de edição):
-            // 1. Link com /edit ou ID direto sem /d/e/ (onde residem as respostas)
-            const linkEditOuDireto = links.find(l => l.includes('/edit') || (l.includes('/forms/d/') && !l.includes('/forms/d/e/')));
-            if (linkEditOuDireto) return linkEditOuDireto;
-
-            // 2. Se só houver links públicos /d/e/, retorna o primeiro
-            return links[0];
+            if (!formHref && !classroomHref) return null;
+            return { formHref, classroomHref };
         }, title);
 
-        if (formHref) {
-            // Se for link de ID direto, transforma para edição com #responses
-            // Se for link público /d/e/, preserva o link limpo sem corromper
-            const editUrl = formHref.includes('/d/e/')
-                ? formHref.split('?')[0]
-                : (formHref.split('?')[0].replace(/\/viewform$/, '/edit').replace(/\/edit$/, '') + '/edit#responses');
+        if (itemLinks) {
+            const editUrl = itemLinks.formHref ? normalizarLinkFormulario(itemLinks.formHref) : '';
+            const submissionsUrl = normalizarUrlSubmissionsClassroom(itemLinks.classroomHref);
 
-            formsMapeados.push({
-                turma: turmaNome,
-                titulo: title,
-                aula: catInfo.aulaNum,
-                categoria: catInfo.categoria,
-                tipo: catInfo.tipo,
-                formUrl: editUrl,
-                publicacao: publicacaoPorTitulo.get(title),
-                habilitada: publicacaoPorTitulo.get(title) !== 'rascunho'
-            });
-            process.stdout.write(`.`);
+            if (editUrl || submissionsUrl) {
+                formsMapeados.push({
+                    turma: turmaNome,
+                    titulo: title,
+                    aula: catInfo.aulaNum,
+                    categoria: catInfo.categoria,
+                    tipo: catInfo.tipo,
+                    formUrl: editUrl,
+                    submissionsUrl,
+                    publicacao: publicacaoPorTitulo.get(title),
+                    habilitada: publicacaoPorTitulo.get(title) !== 'rascunho'
+                });
+                process.stdout.write(`.`);
+            }
         }
     }
-    console.log(`\n[+] Total de formulários com links mapeados: ${formsMapeados.length}`);
+    console.log(`\n[+] Total de formulários/atividades mapeados: ${formsMapeados.length}`);
     await page.close().catch(() => {});
     page = null;
 
-    // 2. Respostas: só os e-mails do domínio de aluno são guardados
+    // Lista de alunos do Classroom (Pessoas) obtida antes para permitir fallback por nome quando algum Form bugar
+    progresso('lendo-alunos', 'Lendo lista de alunos do Classroom...');
+    nomesClassroom = await lerAlunosDaPessoas(browser, turmaUrl);
+    console.log(`[+] Alunos listados no Classroom: ${nomesClassroom.length}`);
+
+    // 2. Respostas: lê Google Forms (#responses), resolve links curtos/viewform, e faz fallback para Planilha/Classroom Submissions
     console.log(`[-] Acessando respostas dos formulários com pool paralelo (concorrência 4)...`);
     const CONCURRENCY = 4;
     workerPages = await Promise.all(
@@ -345,45 +428,125 @@ async function extractTurmaReal(turmaNome, turmaUrl, sharedBrowser = null, onPro
         await Promise.all(chunk.map(async (item, idx) => {
             const pageWorker = workerPages[idx];
             const cleanUrl = item.formUrl;
+            const cacheKey = cleanUrl || item.submissionsUrl || item.titulo;
 
-            if (formCache.has(cleanUrl)) {
-                const cached = formCache.get(cleanUrl);
-                item.emailsResponderam = cached;
-                item.totalRespostas = cached.length;
-                cached.forEach(e => emailsRespostas.add(e));
+            if (formCache.has(cacheKey)) {
+                const cached = formCache.get(cacheKey);
+                item.emailsResponderam = cached.emails;
+                item.nomesResponderam = cached.nomes;
+                item.fonteLeitura = cached.fonteLeitura;
+                item.erroFormulario = cached.erroFormulario;
+                item.totalRespostas = Math.max(cached.emails.length, cached.nomes.length);
+                cached.emails.forEach(e => emailsRespostas.add(e));
                 return;
             }
 
+            let emails = [];
+            let nomesFallback = [];
+            let fonteLeitura = 'forms';
+            let erroFormulario = null;
+            let confirmadoZeroRespostas = false;
+
             try {
-                await pageWorker.goto(cleanUrl, { waitUntil: 'domcontentloaded', timeout: 25000 });
-                if (urlExigeLogin(pageWorker.url())) {
-                    formulariosSemAcesso += 1;
-                    item.emailsResponderam = [];
-                    item.totalRespostas = 0;
-                    return;
+                if (cleanUrl) {
+                    await pageWorker.goto(cleanUrl, { waitUntil: 'domcontentloaded', timeout: 25000 });
+                    if (urlExigeLogin(pageWorker.url())) {
+                        formulariosSemAcesso += 1;
+                        item.emailsResponderam = [];
+                        item.nomesResponderam = [];
+                        item.totalRespostas = 0;
+                        return;
+                    }
+
+                    // Se caiu em /viewform (ou veio de forms.gle), tenta achar o botão "Editar formulário" do proprietário
+                    if (pageWorker.url().includes('/viewform') || cleanUrl.includes('forms.gle/')) {
+                        const editHref = await pageWorker.evaluate(() => {
+                            const el = document.querySelector('a[href*="/forms/d/"][href*="/edit"], a[aria-label*="Editar" i], a[aria-label*="Edit" i], [data-tooltip*="Editar" i] a');
+                            return el ? el.href : null;
+                        }).catch(() => null);
+                        if (editHref && !editHref.includes('/d/e/')) {
+                            const resolvedUrl = normalizarLinkFormulario(editHref);
+                            item.formUrl = resolvedUrl;
+                            await pageWorker.goto(resolvedUrl, { waitUntil: 'domcontentloaded', timeout: 25000 });
+                        }
+                    }
+
+                    // Polling dinâmico: aguarda respostas serem renderizadas via batchexecute
+                    const maxWait = 4000;
+                    const startWait = Date.now();
+                    while (Date.now() - startWait < maxWait) {
+                        const texto = await pageWorker.evaluate(() => document.body.innerText || '');
+                        if (detectarErroFormulario(texto)) {
+                            erroFormulario = 'Formulário indisponível ou com erro de acesso';
+                            break;
+                        }
+                        emails = emailsDeAluno(texto);
+                        if (emails.length > 0) break;
+                        if (/\b0\s+(responses|respostas)\b/i.test(texto)) {
+                            confirmadoZeroRespostas = true;
+                            break;
+                        }
+                        await new Promise(r => setTimeout(r, 300));
+                    }
+
+                    // Fallback 1: Planilha Google vinculada ao formulário (se houver)
+                    if (emails.length === 0 && !confirmadoZeroRespostas) {
+                        const sheetHref = await pageWorker.evaluate(() => {
+                            const a = document.querySelector('a[href*="docs.google.com/spreadsheets"]');
+                            return a ? a.href : null;
+                        }).catch(() => null);
+                        if (sheetHref) {
+                            await pageWorker.goto(sheetHref, { waitUntil: 'domcontentloaded', timeout: 20000 }).catch(() => {});
+                            await new Promise(r => setTimeout(r, 1500));
+                            const sheetTexto = await pageWorker.evaluate(() => document.body.innerText || '').catch(() => '');
+                            const emailsSheet = emailsDeAluno(sheetTexto);
+                            if (emailsSheet.length > 0) {
+                                emails = emailsSheet;
+                                fonteLeitura = 'sheets';
+                            }
+                        }
+                    }
+                } else {
+                    erroFormulario = 'Sem link direto de formulário';
                 }
 
-                // Polling dinâmico: aguarda respostas serem renderizadas via batchexecute
-                let emails = [];
-                const maxWait = 4000;
-                const startWait = Date.now();
-                while (Date.now() - startWait < maxWait) {
-                    const texto = await pageWorker.evaluate(() => document.body.innerText || '');
-                    emails = emailsDeAluno(texto);
-                    if (emails.length > 0) break;
-                    if (/\b0\s+(responses|respostas)\b/i.test(texto)) break;
-                    await new Promise(r => setTimeout(r, 300));
+                // Fallback 2: Página de Trabalhos dos Alunos no Google Classroom (quando o form bugou ou não trouxe respostas)
+                const precisaFallbackClassroom = item.submissionsUrl && (
+                    erroFormulario ||
+                    !cleanUrl ||
+                    (emails.length === 0 && !confirmadoZeroRespostas)
+                );
+                if (precisaFallbackClassroom) {
+                    await pageWorker.goto(item.submissionsUrl, { waitUntil: 'domcontentloaded', timeout: 25000 }).catch(() => {});
+                    await new Promise(r => setTimeout(r, 2000));
+                    const subTexto = await pageWorker.evaluate(() => document.body.innerText || '').catch(() => '');
+                    const entreguesClassroom = extrairEntregasPorSecoesClassroom(subTexto, nomesClassroom);
+                    if (entreguesClassroom.length > 0 || !erroFormulario) {
+                        nomesFallback = entreguesClassroom;
+                        fonteLeitura = 'classroom-submissions';
+                    }
                 }
-
-                item.emailsResponderam = emails;
-                item.totalRespostas = emails.length;
-                formCache.set(cleanUrl, emails);
-                emails.forEach(e => emailsRespostas.add(e));
             } catch (err) {
-                console.warn(`[!] Aviso ao ler formulário (${cleanUrl}):`, err.message);
-                item.emailsResponderam = [];
-                item.totalRespostas = 0;
+                console.warn(`[!] Aviso ao ler formulário (${cleanUrl || item.titulo}):`, err.message);
+                erroFormulario = err.message;
+                if (item.submissionsUrl) {
+                    try {
+                        await pageWorker.goto(item.submissionsUrl, { waitUntil: 'domcontentloaded', timeout: 25000 });
+                        await new Promise(r => setTimeout(r, 2000));
+                        const subTexto = await pageWorker.evaluate(() => document.body.innerText || '');
+                        nomesFallback = extrairEntregasPorSecoesClassroom(subTexto, nomesClassroom);
+                        if (nomesFallback.length > 0) fonteLeitura = 'classroom-submissions';
+                    } catch (_) {}
+                }
             }
+
+            item.emailsResponderam = emails;
+            item.nomesResponderam = nomesFallback;
+            item.fonteLeitura = fonteLeitura;
+            if (erroFormulario) item.erroFormulario = erroFormulario;
+            item.totalRespostas = Math.max(emails.length, nomesFallback.length);
+            formCache.set(cacheKey, { emails, nomes: nomesFallback, fonteLeitura, erroFormulario });
+            emails.forEach(e => emailsRespostas.add(e));
         }));
 
         lidos = Math.min(i + CONCURRENCY, formsMapeados.length);
@@ -399,11 +562,6 @@ async function extractTurmaReal(turmaNome, turmaUrl, sharedBrowser = null, onPro
         registrarStatusSessao('expired', 'Os formulários pediram login durante a atualização');
         throw new SessaoGoogleExpiradaError();
     }
-
-    // 3. Lista de alunos do Classroom (Pessoas) e vínculo com os e-mails das respostas
-    progresso('lendo-alunos', 'Lendo lista de alunos do Classroom...');
-    nomesClassroom = await lerAlunosDaPessoas(browser, turmaUrl);
-    console.log(`[+] Alunos listados no Classroom: ${nomesClassroom.length}`);
     } finally {
         if (page) await page.close().catch(() => {});
         for (const p of workerPages) {
@@ -494,4 +652,16 @@ function atualizarCadastroAlunos(turmaNome, nomesClassroom, vinculo) {
     return config.estudantes[turmaNome];
 }
 
-module.exports = { extractTurmaReal, parearAlunosComEmails, emailsDeAluno, classificarPublicacao, urlExigeLogin, normalizarUrlsClassroom, SessaoGoogleExpiradaError };
+module.exports = {
+    extractTurmaReal,
+    parearAlunosComEmails,
+    emailsDeAluno,
+    classificarPublicacao,
+    urlExigeLogin,
+    normalizarUrlsClassroom,
+    normalizarLinkFormulario,
+    normalizarUrlSubmissionsClassroom,
+    detectarErroFormulario,
+    extrairEntregasPorSecoesClassroom,
+    SessaoGoogleExpiradaError
+};

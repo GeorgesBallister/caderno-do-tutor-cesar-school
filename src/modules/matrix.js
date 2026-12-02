@@ -90,7 +90,14 @@ async function processExtractedData(turmaSelecionada = null) {
     for (const [nomeTurma, config] of Object.entries(turmasConfigMap)) {
         const alunosTurma = turmaStudentsMap[nomeTurma] || [];
         const alunosMap = new Map();
-        alunosTurma.forEach(a => alunosMap.set(chaveAluno(a), a));
+        const alunosPorNomeNorm = new Map();
+        const normalizarNomeChave = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toLowerCase();
+        alunosTurma.forEach(a => {
+            const chave = chaveAluno(a);
+            alunosMap.set(chave, a);
+            const nomeNorm = normalizarNomeChave(a.nome);
+            if (nomeNorm) alunosPorNomeNorm.set(nomeNorm, chave);
+        });
 
         // Formulários raspados do Classroom para esta turma (sem dados, a turma fica sem atividades)
         const forms = formsPorTurma[nomeTurma] || [];
@@ -99,9 +106,10 @@ async function processExtractedData(turmaSelecionada = null) {
         const entregasManuaisMap = carregarEntregasManuais();
         const entregasTurma = entregasManuaisMap[nomeTurma] || {};
 
-        // Deduplicar e processar respostas de cada form (incluindo entregas manuais pelo tutor)
+        // Deduplicar e processar respostas de cada form (incluindo fallback por nome do Classroom e entregas manuais)
         const processedForms = forms.map(f => {
             const rawResponses = f.emailsResponderam || [];
+            const rawNomesResponses = f.nomesResponderam || [];
             const uniqueStudentsSet = new Set();
             const entregasManuaisDoForm = {};
 
@@ -109,6 +117,13 @@ async function processExtractedData(turmaSelecionada = null) {
                 const canonical = normalizeStudentEmail(r, nomeTurma);
                 if (canonical && alunosMap.has(canonical)) {
                     uniqueStudentsSet.add(canonical);
+                }
+            });
+
+            rawNomesResponses.forEach(nomeResp => {
+                const chave = alunosPorNomeNorm.get(normalizarNomeChave(nomeResp));
+                if (chave && alunosMap.has(chave)) {
+                    uniqueStudentsSet.add(chave);
                 }
             });
 
